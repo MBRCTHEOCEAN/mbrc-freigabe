@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="referrer" content="no-referrer">
+<title>Freigabe · MBRC THE OCEAN</title>
+<style>
+  :root { --blau:#173866; --text:#222; --grau:#666; --linie:#dfe3ea; --hell:#f4f6f9; }
+  * { box-sizing:border-box; }
+  body { margin:0; font-family:Arial, Helvetica, sans-serif; color:var(--text); background:var(--hell); }
+  header { background:var(--blau); color:#fff; padding:14px 20px; font-size:15px; letter-spacing:.04em; }
+  header b { font-weight:bold; }
+  main { max-width:680px; margin:24px auto; padding:0 16px; }
+  .karte { background:#fff; border:1px solid var(--linie); border-radius:10px; padding:22px; }
+  h1 { font-size:20px; margin:0 0 4px; color:var(--blau); }
+  .meta { color:var(--grau); font-size:13px; margin-bottom:18px; }
+  .label { font-size:12px; text-transform:uppercase; letter-spacing:.06em; color:var(--grau); margin:18px 0 6px; }
+  blockquote { margin:0; padding:12px 14px; background:var(--hell); border-left:3px solid var(--linie);
+               white-space:pre-wrap; font-size:14px; line-height:1.5; }
+  textarea { width:100%; min-height:220px; padding:12px 14px; font:14px/1.5 Arial, Helvetica, sans-serif;
+             border:1px solid var(--linie); border-radius:6px; resize:vertical; background:#fff; color:var(--text); }
+  textarea[readonly] { background:#fafbfc; }
+  .knoepfe { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
+  button { font:bold 14px Arial, Helvetica, sans-serif; padding:11px 18px; border-radius:6px; cursor:pointer;
+           border:1px solid var(--blau); background:#fff; color:var(--blau); }
+  button.primaer { background:var(--blau); color:#fff; }
+  button:disabled { opacity:.5; cursor:default; }
+  .hinweis { font-size:13px; color:var(--grau); margin-top:12px; line-height:1.45; }
+  .ergebnis { font-size:15px; line-height:1.5; }
+  .ergebnis b { color:var(--blau); }
+  .fehler { color:#a01919; }
+</style>
+</head>
+<body>
+<header><b>MBRC THE OCEAN</b> · Freigabe</header>
+<main><div class="karte" id="inhalt"><p class="hinweis">Lade Vorschlag …</p></div></main>
+<script>
+// Öffentlich gedachte Zugangsdaten: Der Schlüssel erlaubt nur die beiden Freigabe-Funktionen,
+// und jede Freigabe ist nur mit ihrem eigenen, unratbaren Link erreichbar.
+const SUPABASE_URL = "https://tarxbymizfywriicvssc.supabase.co";
+const SUPABASE_KEY = "sb_publishable_cFwup3UBMZTxQ3VZU0EVAg_IJZs326W";
+
+const box = document.getElementById("inhalt");
+const token = new URLSearchParams(location.hash.slice(1)).get("t") || "";
+
+function esc(s) { const d = document.createElement("div"); d.textContent = s == null ? "" : String(s); return d.innerHTML; }
+
+async function rpc(fn, args) {
+  const headers = { "Content-Type": "application/json", "apikey": SUPABASE_KEY,
+                    "Content-Profile": "freigabe", "Accept-Profile": "freigabe" };
+  if (SUPABASE_KEY.startsWith("eyJ")) headers["Authorization"] = "Bearer " + SUPABASE_KEY;
+  const r = await fetch(SUPABASE_URL + "/rest/v1/rpc/" + fn, { method: "POST", headers, body: JSON.stringify(args) });
+  if (!r.ok) throw new Error("Server antwortet mit " + r.status);
+  return r.json();
+}
+
+const ERLEDIGT = {
+  send: "Ist freigegeben und geht beim nächsten Lauf raus (spätestens in einer Stunde).",
+  sent: "Ist bereits gesendet.",
+  takeover: "Du hast das Gespräch übernommen. Die KI schreibt diesen Kontakt nicht mehr an.",
+  taken: "Du hast das Gespräch übernommen. Die KI schreibt diesen Kontakt nicht mehr an.",
+  superseded: "Der Kontakt hat inzwischen erneut geschrieben. Dafür gibt es einen neuen Vorschlag – schau in die neueste Benachrichtigung.",
+  expired: "Dieser Vorschlag ist abgelaufen. Bitte antworte selbst.",
+  failed: "Der Versand hat nicht geklappt. Du hast dazu eine eigene Benachrichtigung bekommen – bitte antworte selbst."
+};
+
+function zeigeErgebnis(titel, text, fehler) {
+  box.innerHTML = '<h1>' + esc(titel) + '</h1><p class="ergebnis' + (fehler ? ' fehler' : '') + '">' + esc(text) + '</p>';
+}
+
+async function laden() {
+  if (token.length < 40) { zeigeErgebnis("Link unvollständig", "Bitte öffne den Link direkt aus der Benachrichtigung.", true); return; }
+  let d;
+  try { d = await rpc("lesen", { p_token: token }); }
+  catch (e) { zeigeErgebnis("Nicht erreichbar", "Der Vorschlag konnte nicht geladen werden. Bitte später erneut versuchen.", true); return; }
+  if (!d) { zeigeErgebnis("Nicht gefunden", "Zu diesem Link gibt es keinen Vorschlag.", true); return; }
+  const kanal = d.kanal === "linkedin" ? "LinkedIn" : "E-Mail";
+  const wer = d.firma ? d.kontakt + " · " + d.firma : d.kontakt;
+  if (d.status !== "pending") { zeigeErgebnis(wer, ERLEDIGT[d.status] || ("Status: " + d.status)); return; }
+  box.innerHTML =
+    '<h1>' + esc(wer) + '</h1>' +
+    '<div class="meta">' + esc(kanal) + ' · Antwort geht raus als ' + esc(d.absender || "MBRC") + '</div>' +
+    '<div class="label">Nachricht des Kontakts</div><blockquote>' + esc(d.nachricht || "(ohne Text)") + '</blockquote>' +
+    '<div class="label">Vorschlag der KI</div><textarea id="text" readonly>' + esc(d.vorschlag) + '</textarea>' +
+    '<div class="knoepfe">' +
+      '<button class="primaer" id="senden">Senden</button>' +
+      '<button id="aendern">Ändern</button>' +
+      '<button id="uebernehmen">Ich übernehme</button>' +
+    '</div>' +
+    '<p class="hinweis">„Senden“ verschickt den Text so, wie er im Feld steht. „Ich übernehme“ heißt: Du antwortest selbst, ' +
+    'und die KI schreibt diesen Kontakt nicht mehr an.' + (d.kanal === "email" ? ' Die Signatur wird automatisch angehängt.' : '') + '</p>';
+  const feld = document.getElementById("text");
+  document.getElementById("aendern").onclick = () => { feld.readOnly = false; feld.focus(); };
+  document.getElementById("senden").onclick = () => entscheiden("send", feld.value);
+  document.getElementById("uebernehmen").onclick = () => entscheiden("takeover", null);
+}
+
+async function entscheiden(aktion, text) {
+  box.querySelectorAll("button").forEach(b => b.disabled = true);
+  if (aktion === "send" && !text.trim()) { alert("Der Text ist leer."); box.querySelectorAll("button").forEach(b => b.disabled = false); return; }
+  try {
+    const r = await rpc("entscheiden", { p_token: token, p_aktion: aktion, p_text: text });
+    if (r && r.ok) {
+      zeigeErgebnis(aktion === "send" ? "Freigegeben" : "Übernommen", ERLEDIGT[aktion]);
+    } else {
+      const g = r && r.grund;
+      zeigeErgebnis("Nicht möglich", ERLEDIGT[g] || (g === "zu_lang" ? "Der Text ist zu lang (max. 4.000 Zeichen)." : "Diese Freigabe ist nicht mehr offen."), true);
+    }
+  } catch (e) {
+    zeigeErgebnis("Fehler", "Die Entscheidung konnte nicht gespeichert werden. Bitte erneut versuchen.", true);
+  }
+}
+
+laden();
+</script>
+</body>
+</html>
